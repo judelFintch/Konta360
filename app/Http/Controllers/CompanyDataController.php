@@ -6,12 +6,15 @@ use App\Models\Company;
 use App\Models\TreasuryAccount;
 use App\Modules\Companies\Services\CompanyDataExporter;
 use App\Modules\Companies\Services\RealStartService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use LogicException;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -48,16 +51,19 @@ class CompanyDataController extends Controller
         abort_if($company->isClosed() || $company->isClosureRequested(), 409, 'Une société clôturée ou en cours de clôture ne peut pas démarrer en réel.');
 
         $accountIds = TreasuryAccount::query()->orderBy('id')->pluck('id')->map(fn ($id) => (string) $id)->all();
-        $accountsRule = $accountIds ? 'required|array:'.implode(',', $accountIds) : 'nullable|array';
+        // One rule per array item: inside an array, Laravel does not split on « | ».
+        $accountsRule = $accountIds ? ['required', 'array:'.implode(',', $accountIds)] : ['nullable', 'array'];
         $rules = [
             'company_name' => ['required', Rule::in([$company->name])],
             'password' => ['required', 'current_password'],
             'start_date' => ['required', 'date', 'before_or_equal:today'],
             'archive_confirmed' => ['accepted'],
-            'accounts' => [$accountsRule],
+            'accounts' => $accountsRule,
         ];
         foreach ($accountIds as $accountId) {
-            $rules["accounts.{$accountId}"] = ['array:name,type,currency,opening_balance,keep'];
+            // Every current account must be in the form: one created meanwhile
+            // must not be deleted without having been shown.
+            $rules["accounts.{$accountId}"] = ['required', 'array:name,type,currency,opening_balance,keep'];
             $rules["accounts.{$accountId}.keep"] = ['nullable', 'boolean'];
             $rules["accounts.{$accountId}.name"] = ['nullable', 'string', 'max:255'];
             $rules["accounts.{$accountId}.type"] = ['nullable', Rule::in(['cash', 'bank'])];
@@ -65,9 +71,27 @@ class CompanyDataController extends Controller
             $rules["accounts.{$accountId}.opening_balance"] = ['nullable', 'numeric', 'min:0', 'max:999999999999.99'];
         }
 
+        // In French: the application has no French translation of Laravel's
+        // standard validation messages.
         $data = $request->validate($rules, [
+            'company_name.required' => 'Saisissez le nom de la société pour confirmer.',
             'company_name.in' => 'Saisissez exactement le nom de la société.',
+            'password.required' => 'Saisissez votre mot de passe pour confirmer.',
+            'password.current_password' => 'Le mot de passe est incorrect.',
+            'start_date.required' => 'Indiquez la date de début de l’activité réelle.',
+            'start_date.date' => 'La date de début n’est pas valide.',
+            'start_date.before_or_equal' => 'La date de début ne peut pas être dans le futur.',
             'archive_confirmed.accepted' => 'Confirmez que vous comprenez les données qui seront archivées.',
+            'accounts.required' => 'Indiquez les comptes de trésorerie à conserver.',
+            'accounts.array' => 'La liste des comptes de trésorerie a changé. Rechargez la page puis recommencez.',
+            'accounts.*.array' => 'La liste des comptes de trésorerie a changé. Rechargez la page puis recommencez.',
+            'accounts.*.required' => 'La liste des comptes de trésorerie a changé. Rechargez la page puis recommencez.',
+            'accounts.*.opening_balance.numeric' => 'Le solde d’ouverture doit être un nombre.',
+            'accounts.*.opening_balance.min' => 'Le solde d’ouverture ne peut pas être négatif.',
+            'accounts.*.opening_balance.max' => 'Le solde d’ouverture est trop élevé.',
+            'accounts.*.name.max' => 'Le nom du compte est trop long.',
+            'accounts.*.type.in' => 'Choisissez Caisse ou Banque.',
+            'accounts.*.currency.in' => 'Choisissez CDF ou USD.',
         ]);
 
         $accounts = [];
@@ -75,6 +99,7 @@ class CompanyDataController extends Controller
             $account = $data['accounts'][$accountId] ?? [];
             if (! filter_var($account['keep'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
                 $accounts[$accountId] = ['keep' => false];
+
                 continue;
             }
             foreach (['name', 'type', 'currency', 'opening_balance'] as $field) {
@@ -98,7 +123,19 @@ class CompanyDataController extends Controller
             $uniqueNames[$key] = true;
         }
 
-        $realStart->start($company, $data['start_date'], $accounts, $request->user()->id);
+        // The whole operation runs in one transaction: on any of these
+        // failures, nothing has been deleted.
+        try {
+            $realStart->start($company, $data['start_date'], $accounts, $request->user()->id);
+        } catch (LogicException|RuntimeException $exception) {
+            // Only the service's own messages are meant for the user: a
+            // database error stays an error and is logged.
+            if ($exception instanceof QueryException) {
+                throw $exception;
+            }
+
+            return back()->withInput($request->except('password'))->with('error', $exception->getMessage());
+        }
 
         return back()->with('success', 'La société a démarré en réel. Les données précédentes sont archivées et les nouveaux soldes de départ sont en place.');
     }

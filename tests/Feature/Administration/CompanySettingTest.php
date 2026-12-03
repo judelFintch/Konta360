@@ -188,3 +188,27 @@ it('moves branding files stored on the public disk to the private disk', functio
     Storage::disk('local')->assertExists($path);
     expect($company->refresh()->brandAssetPath('stamp'))->not->toBeNull();
 });
+
+it('sets, keeps and resets the document colour', function () {
+    $base = [
+        'name' => 'Kivu Services SARL', 'default_currency' => 'USD', 'default_tax_rate' => 16,
+        'default_payment_days' => 15, 'default_quote_validity_days' => 20, 'quote_prefix' => 'DV',
+        'invoice_prefix' => 'FT', 'credit_note_prefix' => 'NC', 'number_padding' => 6,
+    ];
+    $update = fn (array $data) => $this->actingAs($this->admin)->put(route('administration.company.update'), [...$base, ...$data]);
+    $color = fn () => Company::current()->refresh()->document_primary_color;
+
+    $update(['document_primary_color' => '#0F766E'])->assertSessionHasNoErrors();
+    expect($color())->toBe('#0F766E');
+
+    // A form without the field leaves the colour as it is.
+    $update([])->assertSessionHasNoErrors();
+    expect($color())->toBe('#0F766E');
+
+    $update(['document_primary_color' => 'rouge'])->assertSessionHasErrors('document_primary_color');
+    expect($color())->toBe('#0F766E');
+
+    $update(['document_primary_color' => '#0F766E', 'use_default_document_colors' => '1'])->assertSessionHasNoErrors();
+    expect($color())->toBeNull()
+        ->and(Company::current()->documentPrimaryColor())->toBe('#4338ca');
+});

@@ -53,7 +53,7 @@ it('records inflows and outflows with balanced accounting entries', function () 
         'transaction_date' => today()->format('Y-m-d'),
         'amount' => 200,
         'description' => 'Apport de caisse',
-    ])->assertRedirect(route('treasury.index'));
+    ])->assertRedirect(route('treasury.transactions.proof', ['transaction' => TreasuryTransaction::query()->latest('id')->value('id'), 'format' => 'epson']));
 
     $this->actingAs($this->user)->post(route('treasury.transactions.store'), [
         'treasury_account_id' => $account->id,
@@ -61,7 +61,7 @@ it('records inflows and outflows with balanced accounting entries', function () 
         'transaction_date' => today()->format('Y-m-d'),
         'amount' => 150,
         'description' => 'Frais divers',
-    ])->assertRedirect(route('treasury.index'));
+    ])->assertRedirect(route('treasury.transactions.proof', ['transaction' => TreasuryTransaction::query()->latest('id')->value('id'), 'format' => 'epson']));
 
     $entries = AccountingEntry::with(['journal', 'lines.account'])
         ->where('source_type', 'treasury_transaction')->get();
@@ -92,7 +92,7 @@ it('transfers funds between accounts in the same currency', function () {
         'transaction_date' => today()->format('Y-m-d'),
         'amount' => 250,
         'description' => 'Alimentation caisse',
-    ])->assertRedirect(route('treasury.index'));
+    ])->assertRedirect(route('treasury.transactions.proof', ['transaction' => TreasuryTransaction::query()->latest('id')->value('id'), 'format' => 'epson']));
 
     $entry = AccountingEntry::with('lines.account')->where('source_type', 'treasury_transaction')->firstOrFail();
 

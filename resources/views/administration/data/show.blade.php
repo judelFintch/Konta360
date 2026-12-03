@@ -2,6 +2,7 @@
     <x-slot name="header"><div><p class="text-sm font-medium text-indigo-600">Administration</p><h1 class="text-2xl font-semibold text-gray-900">Données et confidentialité</h1><p class="mt-1 text-sm text-gray-500">Export de vos données, conditions d’utilisation et clôture du compte.</p></div></x-slot>
     <div class="py-10"><div class="mx-auto max-w-4xl space-y-6 px-4 sm:px-6 lg:px-8">
         @if (session('success'))<div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('success') }}</div>@endif
+        @if (session('error'))<div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ session('error') }}</div>@endif
 
         <section class="rounded-xl bg-white p-6 shadow-sm ring-1 ring-gray-200 sm:p-8">
             <h2 class="text-lg font-semibold">Exporter toutes vos données</h2>
@@ -74,7 +75,8 @@
                                     </fieldset>
                                 @endforeach
                             </div>
-                            <x-input-error :messages="$errors->get('accounts')" class="mt-2" />
+                            {{-- Also the errors on a whole account (accounts.<id>), such as a list that changed meanwhile. --}}
+                            <x-input-error :messages="collect($errors->getMessages())->filter(fn ($messages, $key) => preg_match('/^accounts(\.\d+)?$/', $key))->flatten()->unique()->all()" class="mt-2" />
                         </div>
                     @else
                         <p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">Aucun compte de trésorerie n’existe encore. Vous pourrez créer vos comptes réels après le démarrage.</p>

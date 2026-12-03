@@ -52,7 +52,8 @@ class CompanySettingController extends Controller
             'signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
             'stamp' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
             'invoice_footer' => ['nullable', 'string', 'max:2000'],
-            'document_primary_color' => ['required_unless:use_default_document_colors,1', 'nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            // Absent (older form, other client): the current colour is kept.
+            'document_primary_color' => ['sometimes', 'nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'use_default_document_colors' => ['sometimes', 'boolean'],
         ]);
 
